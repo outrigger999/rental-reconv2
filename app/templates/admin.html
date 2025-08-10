@@ -1,0 +1,114 @@
+{% extends "base.html" %}
+
+{% block title %}Admin - Rental Recon{% endblock %}
+
+{% block content %}
+<div class="row">
+    <div class="col-12">
+        <h1><i class="bi bi-gear-fill"></i> Admin Panel</h1>
+        <p class="lead">Administrative tools for maintaining your Rental Recon system.</p>
+    </div>
+</div>
+
+<div class="row mt-4">
+    <div class="col-md-8">
+        <div class="card">
+            <div class="card-header bg-primary text-white">
+                <h3 class="card-title mb-0"><i class="bi bi-image"></i> Image Management</h3>
+            </div>
+            <div class="card-body">
+                <h5>Orphaned Image Cleanup Utility</h5>
+                <p>
+                    This utility helps you identify and remove "phantom" or "orphaned" images that exist in your 
+                    file system but don't have corresponding database entries. These images can appear in the UI 
+                    but cannot be removed through normal means because they lack proper database references.
+                </p>
+                
+                <div class="alert alert-info">
+                    <h6><i class="bi bi-info-circle"></i> What are orphaned images?</h6>
+                    <ul class="mb-0">
+                        <li>Image files saved to disk but missing from the database</li>
+                        <li>Usually caused by interrupted uploads or failed database transactions</li>
+                        <li>Can cause UI issues like duplicate or unremovable images</li>
+                        <li>Safe to remove as they're not properly referenced by the system</li>
+                    </ul>
+                </div>
+                
+                <div class="alert alert-warning">
+                    <h6><i class="bi bi-exclamation-triangle"></i> How to use this tool:</h6>
+                    <ol class="mb-0">
+                        <li>Click "Launch Image Cleanup Utility" below</li>
+                        <li>Click "Scan for Orphaned Images" to identify problematic files</li>
+                        <li>Review the found images (you can preview them)</li>
+                        <li>Select images to remove (or use "Select All" for each property)</li>
+                        <li>Click "Remove Selected" to permanently delete the orphaned files</li>
+                    </ol>
+                </div>
+                
+                <div class="d-grid gap-2">
+                    <a href="/admin/cleanup" class="btn btn-primary btn-lg">
+                        <i class="bi bi-tools"></i> Launch Image Cleanup Utility
+                    </a>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <div class="col-md-4">
+        <div class="card">
+            <div class="card-header bg-secondary text-white">
+                <h5 class="card-title mb-0"><i class="bi bi-info-circle"></i> System Information</h5>
+            </div>
+            <div class="card-body">
+                <p><strong>Application:</strong> Rental Recon</p>
+                <p><strong>Version:</strong> <span id="app-version">Loading...</span></p>
+                <p><strong>Status:</strong> <span id="app-status" class="badge bg-success">Running</span></p>
+                <p><strong>Uptime:</strong> <span id="app-uptime">Loading...</span></p>
+                
+                <hr>
+                
+                <h6>Quick Actions</h6>
+                <div class="d-grid gap-2">
+                    <a href="/backup" class="btn btn-outline-secondary btn-sm">
+                        <i class="bi bi-download"></i> Backup System
+                    </a>
+                    <a href="/properties" class="btn btn-outline-secondary btn-sm">
+                        <i class="bi bi-house"></i> View Properties
+                    </a>
+                </div>
+            </div>
+        </div>
+        
+        <div class="card mt-3">
+            <div class="card-header bg-warning text-dark">
+                <h6 class="card-title mb-0"><i class="bi bi-shield-exclamation"></i> Safety Notice</h6>
+            </div>
+            <div class="card-body">
+                <p class="small mb-0">
+                    Administrative actions can affect your data. Always ensure you have recent backups 
+                    before performing maintenance operations. The image cleanup utility only removes 
+                    orphaned files that are not properly referenced in the database.
+                </p>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+    // Load system information
+    fetch('/api/health')
+        .then(response => response.json())
+        .then(data => {
+            document.getElementById('app-version').textContent = data.version || 'Unknown';
+            document.getElementById('app-uptime').textContent = 
+                data.uptime_seconds ? `${Math.floor(data.uptime_seconds / 60)} minutes` : 'Unknown';
+        })
+        .catch(error => {
+            console.error('Error loading system info:', error);
+            document.getElementById('app-status').textContent = 'Error';
+            document.getElementById('app-status').className = 'badge bg-danger';
+        });
+});
+</script>
+{% endblock %}

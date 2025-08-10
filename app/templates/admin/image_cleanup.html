@@ -1,0 +1,499 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Image Cleanup Utility - Rental Recon</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0-alpha1/dist/css/bootstrap.min.css" rel="stylesheet">
+    <style>
+        .orphaned-image {
+            max-width: 100px;
+            max-height: 100px;
+            margin: 5px;
+            border: 1px solid #ddd;
+            cursor: pointer;
+        }
+        
+        .orphaned-image:hover {
+            border-color: #007bff;
+        }
+        
+        .image-selected {
+            border: 3px solid #28a745 !important;
+        }
+        
+        .property-card {
+            margin-bottom: 20px;
+        }
+        
+        #image-preview-modal .modal-body img {
+            max-width: 100%;
+        }
+        
+        .spinner-overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background-color: rgba(0, 0, 0, 0.5);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            z-index: 2000;
+        }
+        
+        .text-highlight {
+            background-color: #fff3cd;
+            padding: 2px 5px;
+            border-radius: 3px;
+        }
+    </style>
+</head>
+<body>
+    <!-- Navigation Bar -->
+    <nav class="navbar navbar-expand-lg navbar-dark bg-dark">
+        <div class="container-fluid">
+            <a class="navbar-brand" href="/">Rental Recon</a>
+            <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarNav">
+                <span class="navbar-toggler-icon"></span>
+            </button>
+            <div class="collapse navbar-collapse" id="navbarNav">
+                <ul class="navbar-nav">
+                    <li class="nav-item">
+                        <a class="nav-link" href="/">Home</a>
+                    </li>
+                    <li class="nav-item">
+                        <a class="nav-link" href="/properties">Properties</a>
+                    </li>
+                    <li class="nav-item">
+                        <a class="nav-link" href="/backup">Backup</a>
+                    </li>
+                    <li class="nav-item">
+                        <a class="nav-link active" href="/admin">Admin</a>
+                    </li>
+                </ul>
+            </div>
+        </div>
+    </nav>
+
+    <!-- Main Content -->
+    <div class="container mt-4">
+        <!-- Breadcrumb Navigation -->
+        <nav aria-label="breadcrumb">
+            <ol class="breadcrumb">
+                <li class="breadcrumb-item"><a href="/admin">Admin Panel</a></li>
+                <li class="breadcrumb-item active" aria-current="page">Image Cleanup Utility</li>
+            </ol>
+        </nav>
+
+        <div class="d-flex justify-content-between align-items-center mb-3">
+            <h1><i class="bi bi-tools"></i> Image Cleanup Utility</h1>
+            <a href="/admin" class="btn btn-outline-secondary">
+                <i class="bi bi-arrow-left"></i> Back to Admin Panel
+            </a>
+        </div>
+        <p class="lead">
+            This tool identifies and helps you remove "orphaned" images - 
+            files that exist on disk but don't have corresponding database entries.
+        </p>
+
+        <div class="card mb-4">
+            <div class="card-header bg-info text-white">
+                What are orphaned images?
+            </div>
+            <div class="card-body">
+                <p>
+                    Orphaned images are image files that were saved to the server but aren't properly
+                    referenced in the database. They can happen if:
+                </p>
+                <ul>
+                    <li>An upload was interrupted or failed after the file was saved</li>
+                    <li>A database transaction failed after saving the file</li>
+                    <li>Images were manually added to the directory without database entries</li>
+                </ul>
+                <p>
+                    These orphaned images can cause UI issues, showing up as missing or broken images
+                    that can't be removed through normal means.
+                </p>
+            </div>
+        </div>
+
+        <div class="row">
+            <div class="col-md-12 mb-4">
+                <div class="d-flex justify-content-between align-items-center">
+                    <h2>Orphaned Images</h2>
+                    <button id="scan-button" class="btn btn-primary">
+                        <i class="bi bi-search"></i> Scan for Orphaned Images
+                    </button>
+                </div>
+                <div id="scan-status" class="alert alert-info mt-2" style="display: none;">
+                    Scanning for orphaned images...
+                </div>
+            </div>
+        </div>
+
+        <div id="results-container" style="display: none;">
+            <div class="alert alert-success">
+                Scan complete. Found <span id="total-count" class="fw-bold"></span> orphaned images
+                across <span id="property-count" class="fw-bold"></span> properties.
+            </div>
+            
+            <div id="property-list" class="mt-4">
+                <!-- Property cards will be inserted here -->
+            </div>
+        </div>
+
+        <div id="no-results" class="alert alert-success" style="display: none;">
+            <h4>All Clear!</h4>
+            <p>No orphaned images found. Your database and filesystem are in sync.</p>
+        </div>
+    </div>
+
+    <!-- Image Preview Modal -->
+    <div class="modal fade" id="image-preview-modal" tabindex="-1">
+        <div class="modal-dialog modal-lg">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">Image Preview</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body">
+                    <img id="preview-image" src="" class="img-fluid">
+                    <div class="mt-3">
+                        <h5>File Information</h5>
+                        <p><strong>Filename:</strong> <span id="preview-filename"></span></p>
+                        <p><strong>Path:</strong> <span id="preview-path"></span></p>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Confirmation Modal -->
+    <div class="modal fade" id="confirm-remove-modal" tabindex="-1">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header bg-danger text-white">
+                    <h5 class="modal-title">Confirm Removal</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body">
+                    <p>Are you sure you want to delete the selected images?</p>
+                    <p class="text-danger"><strong>This action cannot be undone!</strong></p>
+                    <p>Selected: <span id="selected-count" class="badge bg-info"></span> images</p>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                    <button id="confirm-remove-btn" type="button" class="btn btn-danger">Delete Images</button>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Loading Spinner -->
+    <div class="spinner-overlay" style="display: none;">
+        <div class="spinner-border text-light" role="status" style="width: 3rem; height: 3rem;">
+            <span class="visually-hidden">Loading...</span>
+        </div>
+    </div>
+
+    <!-- Bootstrap and JS -->
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0-alpha1/dist/js/bootstrap.bundle.min.js"></script>
+    <script>
+        document.addEventListener('DOMContentLoaded', function() {
+            // DOM elements
+            const scanButton = document.getElementById('scan-button');
+            const scanStatus = document.getElementById('scan-status');
+            const resultsContainer = document.getElementById('results-container');
+            const noResults = document.getElementById('no-results');
+            const propertyList = document.getElementById('property-list');
+            const totalCount = document.getElementById('total-count');
+            const propertyCount = document.getElementById('property-count');
+            const imagePreviewModal = new bootstrap.Modal(document.getElementById('image-preview-modal'));
+            const confirmModal = new bootstrap.Modal(document.getElementById('confirm-remove-modal'));
+            const previewImage = document.getElementById('preview-image');
+            const previewFilename = document.getElementById('preview-filename');
+            const previewPath = document.getElementById('preview-path');
+            const selectedCount = document.getElementById('selected-count');
+            const confirmRemoveBtn = document.getElementById('confirm-remove-btn');
+            const spinnerOverlay = document.querySelector('.spinner-overlay');
+            
+            // Keep track of selected images for removal
+            const selectedImages = new Map();
+            
+            // Scan for orphaned images
+            scanButton.addEventListener('click', async function() {
+                scanStatus.style.display = 'block';
+                resultsContainer.style.display = 'none';
+                noResults.style.display = 'none';
+                propertyList.innerHTML = '';
+                selectedImages.clear();
+                showSpinner();
+                
+                try {
+                    const response = await fetch('/api/admin/cleanup/scan-images');
+                    const data = await response.json();
+                    
+                    scanStatus.style.display = 'none';
+                    hideSpinner();
+                    
+                    if (data.total_orphaned > 0) {
+                        totalCount.textContent = data.total_orphaned;
+                        propertyCount.textContent = data.properties.length;
+                        resultsContainer.style.display = 'block';
+                        
+                        // Render property cards with orphaned images
+                        data.properties.forEach(property => {
+                            renderPropertyCard(property);
+                        });
+                    } else {
+                        noResults.style.display = 'block';
+                    }
+                } catch (error) {
+                    console.error('Error scanning for orphaned images:', error);
+                    scanStatus.style.display = 'none';
+                    hideSpinner();
+                    alert('Error scanning for orphaned images. Please try again.');
+                }
+            });
+            
+            // Render a property card with orphaned images
+            function renderPropertyCard(property) {
+                const card = document.createElement('div');
+                card.className = 'card property-card';
+                card.dataset.propertyId = property.id;
+                
+                const cardHeader = document.createElement('div');
+                cardHeader.className = 'card-header d-flex justify-content-between align-items-center';
+                
+                const propertyTitle = document.createElement('h3');
+                propertyTitle.className = 'mb-0';
+                propertyTitle.textContent = `Property #${property.id}: ${property.address}`;
+                
+                const actionButtons = document.createElement('div');
+                
+                const selectAllBtn = document.createElement('button');
+                selectAllBtn.className = 'btn btn-outline-primary btn-sm me-2';
+                selectAllBtn.textContent = 'Select All';
+                selectAllBtn.addEventListener('click', function() {
+                    const images = card.querySelectorAll('.orphaned-image');
+                    images.forEach(img => {
+                        img.classList.add('image-selected');
+                        selectedImages.set(`${property.id}_${img.dataset.filename}`, {
+                            propertyId: property.id,
+                            filename: img.dataset.filename
+                        });
+                    });
+                    updateRemoveButtonState();
+                });
+                
+                const removeSelectedBtn = document.createElement('button');
+                removeSelectedBtn.className = 'btn btn-danger btn-sm remove-selected';
+                removeSelectedBtn.textContent = 'Remove Selected';
+                removeSelectedBtn.disabled = true;
+                removeSelectedBtn.addEventListener('click', function() {
+                    showRemoveConfirmation(property.id);
+                });
+                
+                actionButtons.appendChild(selectAllBtn);
+                actionButtons.appendChild(removeSelectedBtn);
+                
+                cardHeader.appendChild(propertyTitle);
+                cardHeader.appendChild(actionButtons);
+                
+                const cardBody = document.createElement('div');
+                cardBody.className = 'card-body';
+                
+                const imageCount = document.createElement('p');
+                imageCount.innerHTML = `Found <span class="text-highlight">${property.orphaned_images.length}</span> orphaned images for this property.`;
+                cardBody.appendChild(imageCount);
+                
+                const imagesContainer = document.createElement('div');
+                imagesContainer.className = 'd-flex flex-wrap';
+                
+                property.orphaned_images.forEach(image => {
+                    const imgWrapper = document.createElement('div');
+                    imgWrapper.className = 'position-relative m-2';
+                    
+                    const img = document.createElement('img');
+                    img.className = 'orphaned-image';
+                    img.src = `/static/images/property_${property.id}/${image.filename}`;
+                    img.alt = image.filename;
+                    img.dataset.filename = image.filename;
+                    img.dataset.path = image.path;
+                    img.dataset.propertyId = property.id;
+                    
+                    // Preview on click
+                    img.addEventListener('click', function(event) {
+                        if (event.shiftKey) {
+                            // Toggle selection with shift+click
+                            toggleImageSelection(img);
+                        } else {
+                            // Regular click shows preview
+                            previewImage.src = img.src;
+                            previewFilename.textContent = image.filename;
+                            previewPath.textContent = image.path;
+                            imagePreviewModal.show();
+                        }
+                    });
+                    
+                    // Toggle selection on double-click
+                    img.addEventListener('dblclick', function() {
+                        toggleImageSelection(img);
+                    });
+                    
+                    imgWrapper.appendChild(img);
+                    imagesContainer.appendChild(imgWrapper);
+                });
+                
+                cardBody.appendChild(imagesContainer);
+                
+                const helpText = document.createElement('p');
+                helpText.className = 'text-muted mt-3';
+                helpText.innerHTML = '<small>Double-click or Shift+click images to select them for removal</small>';
+                cardBody.appendChild(helpText);
+                
+                card.appendChild(cardHeader);
+                card.appendChild(cardBody);
+                
+                propertyList.appendChild(card);
+            }
+            
+            // Toggle image selection
+            function toggleImageSelection(img) {
+                const key = `${img.dataset.propertyId}_${img.dataset.filename}`;
+                
+                if (img.classList.contains('image-selected')) {
+                    img.classList.remove('image-selected');
+                    selectedImages.delete(key);
+                } else {
+                    img.classList.add('image-selected');
+                    selectedImages.set(key, {
+                        propertyId: parseInt(img.dataset.propertyId),
+                        filename: img.dataset.filename
+                    });
+                }
+                
+                updateRemoveButtonState();
+            }
+            
+            // Update remove button state based on selections
+            function updateRemoveButtonState() {
+                const removeButtons = document.querySelectorAll('.remove-selected');
+                
+                // Group selected images by property
+                const selectedByProperty = new Map();
+                selectedImages.forEach(img => {
+                    if (!selectedByProperty.has(img.propertyId)) {
+                        selectedByProperty.set(img.propertyId, []);
+                    }
+                    selectedByProperty.get(img.propertyId).push(img);
+                });
+                
+                // Update each property's remove button
+                removeButtons.forEach(button => {
+                    const propertyId = parseInt(button.closest('.property-card').dataset.propertyId);
+                    const hasSelected = selectedByProperty.has(propertyId) && 
+                                       selectedByProperty.get(propertyId).length > 0;
+                    button.disabled = !hasSelected;
+                });
+            }
+            
+            // Show remove confirmation modal
+            function showRemoveConfirmation(propertyId) {
+                const selectedForProperty = Array.from(selectedImages.values())
+                    .filter(img => img.propertyId === propertyId);
+                
+                selectedCount.textContent = selectedForProperty.length;
+                
+                confirmRemoveBtn.onclick = function() {
+                    removeOrphanedImages(propertyId, selectedForProperty);
+                };
+                
+                confirmModal.show();
+            }
+            
+            // Remove orphaned images
+            async function removeOrphanedImages(propertyId, imagesToRemove) {
+                confirmModal.hide();
+                showSpinner();
+                
+                try {
+                    const response = await fetch('/api/admin/cleanup/remove-images', {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json'
+                        },
+                        body: JSON.stringify({
+                            property_id: propertyId,
+                            filenames: imagesToRemove.map(img => img.filename)
+                        })
+                    });
+                    
+                    const result = await response.json();
+                    hideSpinner();
+                    
+                    // Process results
+                    if (result.removed > 0) {
+                        // Remove the images from the UI
+                        imagesToRemove.forEach(img => {
+                            const key = `${img.propertyId}_${img.filename}`;
+                            selectedImages.delete(key);
+                            
+                            const imgElement = document.querySelector(`.orphaned-image[data-property-id="${img.propertyId}"][data-filename="${img.filename}"]`);
+                            if (imgElement) {
+                                imgElement.closest('.position-relative').remove();
+                            }
+                        });
+                        
+                        // Update counts
+                        const propertyCard = document.querySelector(`.property-card[data-property-id="${propertyId}"]`);
+                        const remainingImages = propertyCard.querySelectorAll('.orphaned-image').length;
+                        
+                        if (remainingImages === 0) {
+                            propertyCard.remove();
+                            
+                            // Update total counts
+                            const remainingCards = document.querySelectorAll('.property-card').length;
+                            propertyCount.textContent = remainingCards;
+                            
+                            // Check if all properties are removed
+                            if (remainingCards === 0) {
+                                resultsContainer.style.display = 'none';
+                                noResults.style.display = 'block';
+                            }
+                        }
+                        
+                        // Update total count
+                        const totalRemaining = document.querySelectorAll('.orphaned-image').length;
+                        totalCount.textContent = totalRemaining;
+                        
+                        alert(`Successfully removed ${result.removed} images. ${result.failed > 0 ? `Failed to remove ${result.failed} images.` : ''}`);
+                    } else {
+                        alert(`Failed to remove images: ${result.messages.join(', ')}`);
+                    }
+                    
+                } catch (error) {
+                    console.error('Error removing orphaned images:', error);
+                    hideSpinner();
+                    alert('Error removing orphaned images. Please try again.');
+                }
+            }
+            
+            // Show spinner overlay
+            function showSpinner() {
+                spinnerOverlay.style.display = 'flex';
+            }
+            
+            // Hide spinner overlay
+            function hideSpinner() {
+                spinnerOverlay.style.display = 'none';
+            }
+        });
+    </script>
+</body>
+</html>
